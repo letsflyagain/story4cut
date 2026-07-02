@@ -6,6 +6,11 @@ const aiStudio = new GoogleGenerativeAI(apiKey || '');
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+interface BlueprintItem {
+  prompt: string;
+  text: string;
+}
+
 export async function POST(req: Request) {
   try {
     const { story } = await req.json();
@@ -45,22 +50,20 @@ export async function POST(req: Request) {
 
     const result = await model.generateContent(systemPrompt);
     const parsedData = JSON.parse(result.response.text());
-    const blueprint = parsedData.cuts;
+    const blueprint: BlueprintItem[] = parsedData.cuts;
 
     const finalCuts = [];
     const styleFilter = ", highly detailed 2D anime webtoon style, sharp crisp line art, beautiful composition, masterwork, 8k resolution";
 
-    // 💡 가장 안전했던 릴레이 대기 모드로 롤백!
     for (let i = 0; i < blueprint.length; i++) {
       const cutData = blueprint[i];
       const finalPrompt = encodeURIComponent(cutData.prompt + styleFilter);
       const randomSeed = Math.floor(Math.random() * 90000) + 10000 + i;
       const imageUrl = `https://image.pollinations.ai/p/${finalPrompt}?width=512&height=512&seed=${randomSeed}&nologo=true`;
 
-      // 확실하게 그림 생성을 기다려 캐싱시킵니다.
       try {
         await fetch(imageUrl);
-      } catch (e) {
+      } catch {
         console.log("백엔드 안전 대기 드로잉 중...");
       }
 
@@ -70,7 +73,6 @@ export async function POST(req: Request) {
         text: cutData.text
       });
 
-      // 무료 서버 트래픽 마찰을 피하기 위한 1.2초 안심 휴식
       if (i < blueprint.length - 1) {
         await sleep(1200);
       }
@@ -78,8 +80,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, cuts: finalCuts });
 
-  } catch (error: any) {
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : '알 수 없는 에러';
     console.error(error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: errorMessage }, { status: 500 });
   }
 }

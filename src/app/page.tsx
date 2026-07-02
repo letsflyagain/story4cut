@@ -3,15 +3,19 @@
 import { useState, useEffect } from 'react';
 import { Sparkles, Loader2, Palette, Smile } from 'lucide-react';
 
+interface CutItem {
+  cutIndex: number;
+  imageUrl: string;
+  text: string;
+}
+
 export default function Home() {
   const [story, setStory] = useState('');
   const [loading, setLoading] = useState(false);
-  const [cuts, setCuts] = useState<any[]>([]);
+  const [cuts, setCuts] = useState<CutItem[]>([]);
   
-  // ⏳ 실시간으로 사용자에게 보여줄 안내 멘트 상태
   const [dynamicMessage, setDynamicMessage] = useState('AI 작가가 이야기를 분석하는 중...');
 
-  // 로딩이 오래 걸릴 때 시간별로 재치 있는 진행 상황 멘트를 띄우는 타이머 시스템
   useEffect(() => {
     if (!loading) return;
 
@@ -62,7 +66,13 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-[#f7f9fb] text-[#191c1e] font-sans flex flex-col">
-      <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght=600;700;800&display=swap" rel="stylesheet" />
+      {/* 웹폰트 동적 스타일 주입 (컴파일 에러 우회) */}
+      <style jsx global>{`
+        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&display=swap');
+        .logo-font {
+          font-family: 'Bricolage Grotesque', sans-serif;
+        }
+      `}</style>
 
       {/* 헤더 */}
       <header className="border-b-4 border-[#191c1e] bg-white sticky top-0 z-50 shadow-sm">
@@ -71,7 +81,7 @@ export default function Home() {
             <div className="w-10 h-10 bg-[#4648d4] border-2 border-[#191c1e] flex items-center justify-center text-white font-bold text-xl rounded-md shadow-[2px_2px_0px_0px_#191c1e]">
               S4C
             </div>
-            <span style={{ fontFamily: "'Bricolage Grotesque', sans-serif" }} className="text-2xl font-extrabold tracking-tight">
+            <span className="text-2xl font-extrabold tracking-tight logo-font">
               스토리네컷(Story4Cut)
             </span>
           </div>
@@ -84,7 +94,7 @@ export default function Home() {
         {/* 왼쪽 입력 컨트롤 패널 */}
         <section className="lg:col-span-5 flex flex-col gap-6">
           <form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl border-4 border-[#191c1e] shadow-[6px_6px_0px_0px_#191c1e] flex flex-col gap-5">
-            <h2 style={{ fontFamily: "'Bricolage Grotesque', sans-serif" }} className="text-xl font-extrabold flex items-center gap-2">
+            <h2 className="text-xl font-extrabold flex items-center gap-2 logo-font">
               <Palette className="text-[#4648d4]" /> 사연 입력
             </h2>
             <hr className="border-t-2 border-[#191c1e]" />
@@ -108,7 +118,7 @@ export default function Home() {
               {loading ? (
                 <>
                   <Loader2 className="animate-spin" />
-                  AI 웹툰 전문가가 네컷만화를 생성 중입니다...
+                  장인정신 만화 생성 중...
                 </>
               ) : (
                 <>
@@ -125,7 +135,6 @@ export default function Home() {
           <div className="bg-[#eceef0] p-6 rounded-2xl border-4 border-[#191c1e] w-full min-h-[580px] shadow-inner relative flex flex-col justify-center items-center">
             
             {loading ? (
-              /* 시간 흐름에 따른 고화질 로딩 연출 화면 */
               <div className="text-center flex flex-col items-center gap-4 px-6">
                 <Loader2 className="w-12 h-12 animate-spin text-[#4648d4]" />
                 <p className="font-extrabold text-base text-slate-800 tracking-tight animate-pulse bg-white border-2 border-[#191c1e] px-4 py-2 rounded-lg shadow-[2px_2px_0px_0px_#191c1e]">
@@ -137,7 +146,6 @@ export default function Home() {
                 </div>
               </div>
             ) : cuts.length > 0 ? (
-              /* 완벽 검증된 오리지널 2x2 네컷 스퀘어 틀 */
               <div className="bg-white p-6 w-full border-4 border-[#191c1e] shadow-[6px_6px_0px_0px_#191c1e] rounded-xl flex flex-col gap-4">
                 <div className="grid grid-cols-2 gap-4 bg-[#191c1e] p-4 rounded-lg shadow-inner">
                   {cuts.map((cut, index) => (
@@ -147,6 +155,7 @@ export default function Home() {
                       </span>
                       
                       <div className="w-full flex-1 bg-slate-100 relative overflow-hidden rounded flex items-center justify-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img 
                           src={cut.imageUrl} 
                           alt={`${index + 1}번 컷`} 
