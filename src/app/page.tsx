@@ -1,40 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Sparkles, Loader2, Palette, Smile } from 'lucide-react';
+import { useState } from 'react';
+import Image from 'next/image';
+import { Sparkles, Loader2, BookOpen, Download, Share2, X } from 'lucide-react';
 
-interface CutItem {
+interface CutDisplay {
   cutIndex: number;
-  imageUrl: string;
+  imageUrl?: string;
   text: string;
+  loading: boolean;
 }
 
 export default function Home() {
   const [story, setStory] = useState('');
   const [loading, setLoading] = useState(false);
-  const [cuts, setCuts] = useState<CutItem[]>([]);
-  
-  const [dynamicMessage, setDynamicMessage] = useState('AI 작가가 이야기를 분석하는 중...');
-
-  useEffect(() => {
-    if (!loading) return;
-
-    setDynamicMessage('AI 작가가 사연을 정밀 분석하고 콘티를 짜는 중... (0%)');
-
-    const timer1 = setTimeout(() => setDynamicMessage('✍️ 1번 컷 스케치 및 채색 작업을 정성껏 진행 중... (25%)'), 12000);
-    const timer2 = setTimeout(() => setDynamicMessage('🎨 2번 컷 인물 고정 및 디테일 터치 작업 중... (50%)'), 35000);
-    const timer3 = setTimeout(() => setDynamicMessage('⚡ 3번 컷 하이라이트 및 반전 연출 드로잉 중... (75%)'), 70000);
-    const timer4 = setTimeout(() => setDynamicMessage('✨ 4번 컷 최종 결말 마스킹 및 화질 개선 작업 중... (95%)'), 105000);
-    const timer5 = setTimeout(() => setDynamicMessage('🚀 서버 캐시를 확인하고 완성본을 안전하게 조립하는 중... (99%)'), 130000);
-
-    return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
-      clearTimeout(timer4);
-      clearTimeout(timer5);
-    };
-  }, [loading]);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [cuts, setCuts] = useState<CutDisplay[]>([]);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const MAX_CHARS = 500;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,83 +25,255 @@ export default function Home() {
 
     setCuts([]);
     setLoading(true);
+    setStatusMessage('AI 작가가 스토리 콘티를 구성하는 중...');
 
     try {
-      const response = await fetch('/api/story', {
+      const storyRes = await fetch('/api/story', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ story }),
       });
-      const data = await response.json();
-      
-      if (data.success && data.cuts) {
-        setCuts(data.cuts);
-      } else {
-        alert('만화 생성 중 에러가 발생했습니다.');
+
+      const storyData = await storyRes.json();
+      if (!storyRes.ok || !storyData.success) {
+        throw new Error(storyData.error || '콘티 생성에 실패했습니다.');
       }
-    } catch (err) {
-      console.error(err);
-      alert('서버 응답 제한 시간을 초과했거나 연결에 실패했습니다.');
+
+      const blueprint = storyData.cuts;
+      
+      const initialCuts: CutDisplay[] = blueprint.map((item: { text: string }, idx: number) => ({
+        cutIndex: idx + 1,
+        text: item.text,
+        loading: true,
+      }));
+      setCuts(initialCuts);
+
+      // 💡 4개 컷에 동일하게 적용할 기준 Seed 생성 (일관성 유지의 핵심)
+      const baseSeed = Math.floor(Math.random() * 90000) + 10000;
+
+      for (let i = 0; i < blueprint.length; i++) {
+        setStatusMessage(`🎨 ${i + 1}번 컷 그리는 중...`);
+        
+        // 4컷 모두 동일한 baseSeed를 전달
+        const imgApiUrl = `/api/image?prompt=${encodeURIComponent(blueprint[i].prompt)}&seed=${baseSeed}`;
+
+        const imgRes = await fetch(imgApiUrl);
+        if (!imgRes.ok) {
+          throw new Error(`${i + 1}번 컷 생성 실패`);
+        }
+
+        const blob = await imgRes.blob();
+        const objectUrl = URL.createObjectURL(blob);
+
+        setCuts((prev) =>
+          prev.map((cut, idx) =>
+            idx === i ? { ...cut, imageUrl: objectUrl, loading: false } : cut
+          )
+        );
+      }
+
+      setStatusMessage('✨ 모든 컷이 완성되었습니다!');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      alert(`[오류 발생]\n${msg}`);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-[#f7f9fb] text-[#191c1e] font-sans flex flex-col">
-      {/* 웹폰트 동적 스타일 주입 (컴파일 에러 우회) */}
-      <style jsx global>{`
-        @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&display=swap');
-        .logo-font {
-          font-family: 'Bricolage Grotesque', sans-serif;
-        }
-      `}</style>
+  // 인스타그램용 1:1 고화질 PNG 합성 다운로드
+  const handleDownload = async () => {
+    if (cuts.length < 4 || cuts.some((cut) => !cut.imageUrl || cut.loading)) {
+      alert('모든 컷이 완성된 후 다운로드할 수 있습니다.');
+      return;
+    }
 
+    setIsDownloading(true);
+
+    try {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas context 생성 실패');
+
+      // 인스타그램 정방형 표준 해상도 (1080x1080)
+      const CANVAS_SIZE = 1080;
+      canvas.width = CANVAS_SIZE;
+      canvas.height = CANVAS_SIZE;
+
+      // 1. 전체 배경
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+      // 2. 상단 헤더 타이틀
+      ctx.fillStyle = '#7c3aed';
+      ctx.font = 'bold 36px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('스토리네컷 (Story4Cut)', CANVAS_SIZE / 2, 60);
+
+      // 3. 2x2 그리드 파라미터
+      const startX = 60;
+      const startY = 90;
+      const gap = 30;
+      const cardW = 465;
+      const cardH = 430;
+      const imgH = 345;
+
+      const positions = [
+        { x: startX, y: startY },
+        { x: startX + cardW + gap, y: startY },
+        { x: startX, y: startY + cardH + gap },
+        { x: startX + cardW + gap, y: startY + cardH + gap },
+      ];
+
+      const loadImage = (src: string): Promise<HTMLImageElement> => {
+        return new Promise((resolve, reject) => {
+          const img = new window.Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = src;
+        });
+      };
+
+      // 4. 각 컷 렌더링
+      for (let i = 0; i < cuts.length; i++) {
+        const cut = cuts[i];
+        const pos = positions[i];
+        const loadedImg = await loadImage(cut.imageUrl!);
+
+        // 카드 외곽선
+        ctx.strokeStyle = '#e9d5ff';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(pos.x, pos.y, cardW, cardH);
+
+        // 이미지 드로잉
+        ctx.drawImage(loadedImg, pos.x, pos.y, cardW, imgH);
+
+        // 대사창 배경
+        ctx.fillStyle = '#faf5ff';
+        ctx.fillRect(pos.x, pos.y + imgH, cardW, cardH - imgH);
+
+        // 이미지-대사 구분선
+        ctx.strokeStyle = '#f3e8ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y + imgH);
+        ctx.lineTo(pos.x + cardW, pos.y + imgH);
+        ctx.stroke();
+
+        // 컷 번호 뱃지
+        ctx.fillStyle = '#7c3aed';
+        ctx.fillRect(pos.x + 8, pos.y + 8, 38, 24);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`0${i + 1}`, pos.x + 27, pos.y + 25);
+
+        // 대사 출력
+        ctx.fillStyle = '#1e1b4b';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'center';
+        
+        let text = cut.text;
+        if (text.length > 25) {
+          text = text.substring(0, 24) + '...';
+        }
+        ctx.fillText(text, pos.x + cardW / 2, pos.y + imgH + 52);
+      }
+
+      // 5. 하단 워터마크
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Generated by Story4Cut AI', CANVAS_SIZE / 2, 1055);
+
+      // 6. 다운로드 트리거
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.download = `story4cut_${Date.now()}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch (err) {
+      console.error(err);
+      alert('이미지 다운로드 중 오류가 발생했습니다.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  // 모바일 네이티브 공유 / 링크 복사
+  const handleShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: '스토리네컷',
+          text: 'AI가 그려준 나만의 4컷 만화입니다!',
+          url: window.location.href,
+        });
+      } catch {
+        // 공유 취소 시 무시
+      }
+    } else {
+      await navigator.clipboard.writeText(window.location.href);
+      alert('링크가 클립보드에 복사되었습니다.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#faf8ff] text-[#1a1b1f] font-sans flex flex-col">
       {/* 헤더 */}
-      <header className="border-b-4 border-[#191c1e] bg-white sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center justify-between w-full px-6 py-4 max-w-7xl mx-auto">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#4648d4] border-2 border-[#191c1e] flex items-center justify-center text-white font-bold text-xl rounded-md shadow-[2px_2px_0px_0px_#191c1e]">
-              S4C
-            </div>
-            <span className="text-2xl font-extrabold tracking-tight logo-font">
-              스토리네컷(Story4Cut)
-            </span>
-          </div>
+      <header className="bg-white/80 backdrop-blur-sm border-b border-purple-100 sticky top-0 z-50">
+        <div className="flex items-center w-full px-4 py-3 mx-auto max-w-lg gap-3">
+          <Image src="/story4cut-logo-without-bg.png" alt="Story4Cut Logo" width={32} height={32} />
+          <span className="text-lg font-bold tracking-tight text-slate-900">스토리네컷</span>
         </div>
       </header>
 
-      {/* 메인 콘텐츠 구역 */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
-        {/* 왼쪽 입력 컨트롤 패널 */}
-        <section className="lg:col-span-5 flex flex-col gap-6">
-          <form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl border-4 border-[#191c1e] shadow-[6px_6px_0px_0px_#191c1e] flex flex-col gap-5">
-            <h2 className="text-xl font-extrabold flex items-center gap-2 logo-font">
-              <Palette className="text-[#4648d4]" /> 사연 입력
-            </h2>
-            <hr className="border-t-2 border-[#191c1e]" />
+      <main className="flex-1 w-full mx-auto px-4 py-6 flex flex-col gap-6 max-w-lg">
+        {/* 히어로 섹션 */}
+        <section className="text-center flex flex-col gap-2">
+          <h1 className="text-2xl font-extrabold tracking-tight leading-tight">
+            당신의 <span className="text-[#7c3aed]">특별한 사연</span>을<br />
+            <span className="text-[#7c3aed]">AI가 4컷 만화</span>로 그려 드립니다.
+          </h1>
+          <p className="text-gray-600 text-sm">텍스트만 넣으면 끝! 일상이 세상에 하나뿐인 '인생 네 컷 웹툰'이 됩니다.</p>
+        </section>
 
-            <div className="flex flex-col gap-2">
+        {/* 입력 폼 */}
+        <section>
+          <form onSubmit={handleSubmit} className="bg-white p-5 rounded-3xl border border-purple-50 shadow-sm flex flex-col gap-4">
+            <div className="relative">
               <textarea
                 rows={4}
-                className="w-full p-3 border-2 border-[#191c1e] rounded-xl focus:ring-0 focus:border-[#4648d4] font-medium text-sm"
-                placeholder="만화로 만들고 싶은 사연을 적어주세요..."
+                className="w-full p-4 bg-[#fbfaff] border border-purple-100 rounded-2xl focus:ring-2 focus:ring-[#7c3aed]/20 focus:border-[#7c3aed] transition duration-200 text-sm pb-12 resize-none"
+                placeholder="당신의 특별한 에피소드, 일기, 사연 등을 자유롭게 작성해주세요."
                 value={story}
-                onChange={(e) => setStory(e.target.value)}
+                onChange={(e) => setStory(e.target.value.slice(0, MAX_CHARS))}
                 disabled={loading}
               />
+              <span className="absolute bottom-4 left-4 text-xs font-medium text-purple-400">
+                {story.length} / {MAX_CHARS}
+              </span>
+              {story.length > 0 && !loading && (
+                <button
+                  type="button"
+                  onClick={() => setStory('')}
+                  className="absolute bottom-3 right-3 p-1 text-purple-400 hover:text-purple-700 bg-purple-50 hover:bg-purple-100 rounded-full transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             <button
               type="submit"
-              disabled={loading}
-              className="w-full bg-[#4648d4] text-white font-bold text-base py-4 rounded-xl border-2 border-[#191c1e] shadow-[4px_4px_0px_0px_#191c1e] transition-all flex items-center justify-center gap-2 disabled:bg-slate-300"
+              disabled={loading || !story.trim()}
+              className="w-full bg-[#7c3aed] text-white font-bold text-base py-3.5 rounded-2xl flex items-center justify-center gap-2 hover:bg-[#6d28d9] transition disabled:bg-gray-300 shadow-md shadow-[#7c3aed]/25"
             >
               {loading ? (
                 <>
-                  <Loader2 className="animate-spin" />
-                  장인정신 만화 생성 중...
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  {statusMessage || '생성 중...'}
                 </>
               ) : (
                 <>
@@ -130,54 +285,59 @@ export default function Home() {
           </form>
         </section>
 
-        {/* 오른쪽 장인정신 인생네컷 보드 */}
-        <section className="lg:col-span-7 flex flex-col justify-center items-center w-full">
-          <div className="bg-[#eceef0] p-6 rounded-2xl border-4 border-[#191c1e] w-full min-h-[580px] shadow-inner relative flex flex-col justify-center items-center">
-            
-            {loading ? (
-              <div className="text-center flex flex-col items-center gap-4 px-6">
-                <Loader2 className="w-12 h-12 animate-spin text-[#4648d4]" />
-                <p className="font-extrabold text-base text-slate-800 tracking-tight animate-pulse bg-white border-2 border-[#191c1e] px-4 py-2 rounded-lg shadow-[2px_2px_0px_0px_#191c1e]">
-                  {dynamicMessage}
-                </p>
-                <div className="flex flex-col gap-1 text-slate-400 font-bold text-xs mt-1">
-                  <span>⚠️ 무료 고화질 그래픽 엔진을 분산 가동하고 있습니다.</span>
-                  <span>이미지 깨짐을 완벽하게 방지하기 위해 약 2분 정도 소요됩니다.</span>
-                </div>
-              </div>
-            ) : cuts.length > 0 ? (
-              <div className="bg-white p-6 w-full border-4 border-[#191c1e] shadow-[6px_6px_0px_0px_#191c1e] rounded-xl flex flex-col gap-4">
-                <div className="grid grid-cols-2 gap-4 bg-[#191c1e] p-4 rounded-lg shadow-inner">
+        {/* 결과 영역 */}
+        <section className="flex flex-col gap-4">
+          <h2 className="text-lg font-bold text-slate-800">생성된 만화</h2>
+          
+          <div className="bg-white p-4 rounded-3xl border border-purple-50 shadow-sm min-h-[300px] flex flex-col items-center justify-center">
+            {cuts.length > 0 ? (
+              <div className="w-full flex flex-col gap-6">
+                <div className="grid grid-cols-2 gap-3">
                   {cuts.map((cut, index) => (
-                    <div key={index} className="bg-white border-2 border-[#191c1e] aspect-square overflow-hidden relative flex flex-col justify-between p-1">
-                      <span className="absolute top-2 left-2 z-10 font-mono font-black text-[10px] bg-black text-white px-2 py-0.5 rounded">
-                        0{index + 1}
-                      </span>
-                      
-                      <div className="w-full flex-1 bg-slate-100 relative overflow-hidden rounded flex items-center justify-center">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img 
-                          src={cut.imageUrl} 
-                          alt={`${index + 1}번 컷`} 
-                          className="w-full h-full object-cover"
-                        />
+                    <div key={index} className="border border-purple-100 rounded-2xl overflow-hidden shadow-sm">
+                      <div className="aspect-square bg-purple-50/50 flex items-center justify-center overflow-hidden">
+                        {cut.loading ? (
+                          <div className="flex flex-col items-center gap-2">
+                            <Loader2 className="w-6 h-6 animate-spin text-[#7c3aed]" />
+                            <span className="text-[10px] font-semibold text-purple-400">그리는 중</span>
+                          </div>
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={cut.imageUrl} alt={`${index + 1}번 컷`} className="w-full h-full object-cover" />
+                        )}
                       </div>
-
-                      <div className="bg-yellow-50/90 border-t-2 border-[#191c1e] p-2 min-h-[48px] flex items-center justify-center text-center">
-                        <p className="text-[11px] font-black text-slate-800 leading-tight">
-                          {cut.text}
-                        </p>
+                      <div className="p-2.5 bg-white">
+                        <p className="text-[11px] text-gray-700 leading-tight line-clamp-2">{cut.text}</p>
                       </div>
                     </div>
                   ))}
                 </div>
+                
+                <div className="flex gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={isDownloading || cuts.some((c) => c.loading)}
+                    className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#f5f3ff] text-[#7c3aed] text-sm font-semibold hover:bg-[#ede9fe] transition disabled:opacity-50"
+                  >
+                    {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    {isDownloading ? '저장 중...' : '저장'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShare}
+                    className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#f5f3ff] text-[#7c3aed] text-sm font-semibold hover:bg-[#ede9fe] transition"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> 공유
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className="text-center flex flex-col items-center gap-3 py-12">
-                <div className="w-16 h-16 bg-white border-2 border-[#191c1e] rounded-full flex items-center justify-center shadow-[3px_3px_0px_0px_#191c1e]">
-                  <Smile className="w-8 h-8 text-[#4648d4]" />
+              <div className="text-center flex flex-col items-center gap-3 text-gray-400 py-8">
+                <div className="w-16 h-16 rounded-full bg-[#f5f3ff] flex items-center justify-center">
+                  <BookOpen className="w-7 h-7 text-purple-300" />
                 </div>
-                <p className="font-bold text-slate-600 text-sm mt-2">사연을 적고 만화 만들기 버튼을 눌러보세요!</p>
+                <p className="text-sm font-medium">이야기를 입력하고 버튼을 눌러보세요!</p>
               </div>
             )}
           </div>
