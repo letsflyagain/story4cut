@@ -236,7 +236,7 @@ export default function Home() {
             당신의 <span className="text-[#7c3aed]">특별한 사연</span>을<br />
             <span className="text-[#7c3aed]">AI가 4컷 만화</span>로 그려 드립니다.
           </h1>
-          <p className="text-gray-600 text-sm">텍스트만 넣으면 끝! 일상이 세상에 하나뿐인 '인생 네 컷 웹툰'이 됩니다.</p>
+          <p className="text-gray-600 text-sm">텍스트만 넣으면 끝! 일상이 세상에 하나뿐인 {"'인생 네 컷 웹툰'"}이 됩니다.</p>
         </section>
 
         {/* 입력 폼 */}
